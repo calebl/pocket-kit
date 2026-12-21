@@ -1,5 +1,6 @@
 require "test_helper"
 require "capybara/rails"
+require "support/chrome_reset"
 
 class ViewportSystemTest < ActionDispatch::SystemTestCase
   driven_by :selenium, using: :headless_chrome, screen_size: [ 390, 844 ]

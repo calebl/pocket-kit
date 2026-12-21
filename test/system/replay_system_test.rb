@@ -1,5 +1,6 @@
 require "test_helper"
 require "capybara/rails"
+require "support/chrome_reset"
 
 class ReplaySystemTest < ActionDispatch::SystemTestCase
   include FakeCommand
