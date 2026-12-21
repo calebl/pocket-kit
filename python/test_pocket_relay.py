@@ -272,6 +272,21 @@ class SendTest(RelayCase):
         self.assertEqual("sent", self.record("draft", "d-1")["state"])
         self.assertEqual(2, [call[0] for call in self.calls()].count("say"))
 
+    def test_a_say_the_command_reports_as_failed_is_not_resent_blind(self):
+        self.set_file("say.mode", "interrupted")
+        self.save("say", "d-1", "words", "--app", "draft")
+        self.relay.send_pass()
+        self.assertTrue(self.record("draft", "d-1")["unknown"])
+        self.clock.advance(15)
+        self.relay.send_pass()
+        self.assertEqual(("sent", "ask-1"), (self.record("draft", "d-1")["state"], self.record("draft", "d-1")["round"]))
+        self.assertEqual(1, [call[0] for call in self.calls()].count("say"))
+
+    def test_the_stand_in_refuses_a_flag_before_the_verb_like_the_real_command(self):
+        result = subprocess.run([sys.executable, FAKE_AXI, "--json", "api", "inf:cards:list"],
+                                capture_output=True, text=True, env=self.env)
+        self.assertEqual((2, True), (result.returncode, "Flags must come after the command" in result.stdout))
+
     def test_a_say_resent_after_no_channel_is_sent_once_when_it_opens(self):
         self.set_file("closed", "")
         self.save("say", "d-1", "words", "--app", "draft")
@@ -386,6 +401,18 @@ class FollowTest(RelayCase):
         self.relay.follow_pass()
         self.assertEqual("no_reply", self.record("draft", "d-1")["state"])
 
+    def test_a_record_in_a_final_state_is_not_read_again(self):
+        self.send_say()
+        self.reply_to("ask-1", text="done")
+        self.relay.follow_pass()
+        reads = []
+        original = Relay.__dict__["_read"]
+        self.addCleanup(setattr, Relay, "_read", original)
+        Relay._read = staticmethod(lambda path: reads.append(path) or original.__func__(path))
+        self.relay.records()
+        self.relay.records()
+        self.assertEqual(1, len(reads), "the replied record is read once; only the first call reads it")
+
     def test_notes_are_not_followed(self):
         self.save("note", "n-1", "words", "--app", "draft")
         self.relay.send_pass()
@@ -402,8 +429,8 @@ class FollowTest(RelayCase):
         self.assertEqual("1", cursor)
         cursor, _ = self.relay.watch(cursor, 50)
         self.assertEqual("2", cursor)
-        self.assertEqual([["--json", "watch", "--for", "50", "--channel", "inf:event,inf:cards"],
-                          ["--json", "watch", "--for", "50", "--after", "1", "--channel", "inf:event,inf:cards"]],
+        self.assertEqual([["watch", "--for", "50", "--channel", "inf:event,inf:cards", "--json"],
+                          ["watch", "--for", "50", "--after", "1", "--channel", "inf:event,inf:cards", "--json"]],
                          self.calls())
 
     def test_the_service_sends_and_follows_a_reply_on_its_own(self):

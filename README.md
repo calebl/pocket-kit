@@ -524,8 +524,9 @@ and finds the say's round: the earliest message sent through the command, with
 the same words, no earlier than 5 seconds before the relay sent it. It keeps
 the reply's words, whether it reports a problem, and the first mate's cards
 shown or revised since the say. A queued reply is kept and followed until the
-real one comes. After 6 hours with no reply the message reads "no reply yet,
-see Infinitary". Reading the conversation again is always safe, so a restart of
+real one comes. After 6 hours with no reply the record's state becomes
+`no_reply` and the relay stops following it; the reply, if one comes, is in
+Infinitary. Reading the conversation again is always safe, so a restart of
 either program loses nothing.
 
 Each record holds its `state`: `saved`, `waiting` (for Infinitary to open),

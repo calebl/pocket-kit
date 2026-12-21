@@ -49,6 +49,7 @@ ID_FORMAT = re.compile(r"\A[A-Za-z0-9][A-Za-z0-9._:@+-]{0,127}\Z")
 SOURCE_FORMAT = re.compile(r"\A[A-Za-z0-9._:@/+-]{1,128}\Z")
 PROJECT_FORMAT = re.compile(r"\A[A-Za-z0-9._-]{1,32}\Z")
 NO_CHANNEL = re.compile(r"\bNO_CHANNEL\b")
+REFUSED_CODE = re.compile(r"""\bcode"?:\s*"?REFUSED\b""")
 
 # saved and waiting still need sending; sent is followed until a reply (says only).
 PENDING_STATES = ("saved", "waiting")
@@ -220,6 +221,9 @@ class Relay:
         self.clock = clock
         self.timeout = timeout
         self.lock = threading.Lock()
+        # Only this service changes a record after its first save, and a record
+        # in a final state never changes again, so it is read once.
+        self._final = {}
         self.stopping = threading.Event()
 
     @classmethod
@@ -244,11 +248,18 @@ class Relay:
                 if name.startswith(".") or not name.endswith(".json"):
                     continue
                 path = os.path.join(directory, name)
-                record = self._read(path)
+                record = self._final.get(path) or self._read(path)
                 if record:
+                    if self._is_final(record):
+                        self._final[path] = record
                     found.append((path, record))
         found.sort(key=lambda item: (item[1].get("saved_at", ""), item[1].get("id", "")))
         return found
+
+    @staticmethod
+    def _is_final(record):
+        return record.get("state") in ("replied", "failed", "no_reply") or (
+            record["kind"] == "note" and record.get("state") == "sent")
 
     @staticmethod
     def _read(path):
@@ -301,15 +312,20 @@ class Relay:
             return Outcome(Outcome.OK, out=out)
         if process.returncode == 1 and NO_CHANNEL.search(combined):
             return Outcome(Outcome.NO_CHANNEL, words="Infinitary is closed")
-        if process.returncode == 1:
+        if process.returncode == 1 and REFUSED_CODE.search(combined):
             return Outcome(Outcome.REFUSED, words=refusal_words(combined))
+        if process.returncode == 1:
+            # Exit 1 with another code (FAILED) is a command that did not answer
+            # in time or stopped first: the app may still have acted.
+            return Outcome(Outcome.UNKNOWN, words=refusal_words(combined))
         if process.returncode == 2:
             return Outcome(Outcome.FAILED, words=refusal_words(combined))
         return Outcome(Outcome.UNKNOWN, words="exited %s" % process.returncode)
 
     def read_api(self, channel, argument=None):
         """The value an api read answers, or the Outcome that stopped it."""
-        args = ["--json", "api", channel] + ([json.dumps(argument)] if argument is not None else [])
+        # infinitary-axi takes its flags after the verb and refuses one before it.
+        args = ["api", channel] + ([json.dumps(argument)] if argument is not None else []) + ["--json"]
         outcome = self.run_axi(args)
         if outcome.kind != Outcome.OK:
             return None, outcome
@@ -478,10 +494,10 @@ class Relay:
 
     def watch(self, cursor, seconds):
         """Waits for a change in events or cards. Returns (cursor, outcome)."""
-        args = ["--json", "watch", "--for", str(seconds)]
+        args = ["watch", "--for", str(seconds)]
         if cursor is not None:
             args += ["--after", str(cursor)]
-        args += ["--channel", "inf:event,inf:cards"]
+        args += ["--channel", "inf:event,inf:cards", "--json"]
         outcome = self.run_axi(args, timeout=seconds + 30)
         if outcome.kind != Outcome.OK:
             return cursor, outcome

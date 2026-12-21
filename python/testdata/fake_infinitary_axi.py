@@ -8,7 +8,8 @@ lives in the folder named by FAKE_AXI_DIR:
 
   closed          present: every verb prints NO_CHANNEL and exits 1
   now             the stand-in's clock in seconds (else the real one)
-  say.mode        ok (default), refuse, usage, hang_after_record, hang_before_record
+  say.mode        ok (default), refuse, usage, hang_after_record, hang_before_record,
+                  interrupted (records the say, then exit 1 with code FAILED)
   note.mode       ok (default), refuse, usage
   thread.json     the conversation's rounds; an accepted say appends its round
   cards.json      the open cards
@@ -64,6 +65,9 @@ if os.path.exists(path("closed")):
           "help[1]: Open Infinitary, then run infinitary-axi again")
     sys.exit(1)
 
+# The real command's parser refuses a flag in front of the verb.
+if argv and argv[0].startswith("-"):
+    fail("VALIDATION_ERROR", "Flags must come after the command", 2)
 json_output = "--json" in argv
 argv = [argument for argument in argv if argument != "--json"]
 verb = argv[0] if argv else ""
@@ -96,6 +100,8 @@ if verb == "say":
         write("thread.json", rounds)
     if mode.startswith("hang"):
         time.sleep(30)
+    if mode == "interrupted":
+        fail("FAILED", "The command did not answer in time.", 1)
     emit({"sent": "yes", "to": "your first mate"}, json_output)
 elif verb == "note":
     rest = argv[1:]
