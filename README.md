@@ -21,6 +21,10 @@ are the adapters. Each piece is separate and optional. Today it has:
 - **Pinned viewport** (opt-in): keeps the header, and a bottom composer if the
   page has one, in the iPhone's visible area, including while the on-screen
   keyboard is open.
+- **Relay to Infinitary**: `pocket-relay`, one Python file that takes
+  an app's feedback notes and error reports on the command line, saves them, and
+  hands them to your first mate in Infinitary, following
+  its replies. See "Talk to your first mate in Infinitary".
 
 Nothing leaves the machine: the page posts only to the app's own paths, and the
 app hands reports only to the local command. There is no third-party service,
@@ -457,6 +461,110 @@ that only scrolls a document, with no text field that brings up the keyboard,
 is fine with the plain `position: sticky` header in
 [docs/local-app-pattern.md](docs/local-app-pattern.md).
 
+## Talk to your first mate in Infinitary
+
+`python/pocket_relay.py` is a standard-library-only program that sits between
+your apps and Infinitary's `infinitary-axi` command, so an app's feedback note
+reaches your first mate and the reply can come back. It runs as your own user,
+because Infinitary's command refuses programs Infinitary started itself.
+
+An app runs it the way pocket-kit runs any command, with the words on stdin:
+
+```
+pocket-relay say|note [--app A] [--source S] [--project KEY] --request-id ID --json -
+```
+
+It saves the message as `<spool>/<app>/<id>.json` (the spool is
+`~/.local/share/pocket-relay`, or `POCKET_RELAY_SPOOL`) and exits 3, which
+pocket-kit already counts as sent, so nothing is lost while Infinitary is
+closed. A second run with the same id changes nothing. It exits 1 only when it
+cannot save and 2 for a malformed line. If stdin is a pocket-kit JSON report
+(`config.feedback.format = :json`, or any error report), the report's `text`
+is the message.
+
+**Whose words they are.** `say` sends your words to your first mate as you,
+with the same authority as typing in Infinitary's window. `note` records a
+line that your first mate reads as information and that gets no reply. The
+relay lets an app `say` only if its `--app` name is listed in
+`POCKET_RELAY_SAY_APPS` (comma separated, exact names); a `say` from any
+other app is saved as a note, and error reports always are. List only apps that
+serve you alone: a single-person app with no sign-in, or a game nobody else was
+invited to.
+
+### Install
+
+```sh
+install -m 755 python/pocket_relay.py ~/.local/bin/pocket-relay
+cp templates/pocket-relay.service ~/.config/systemd/user/pocket-relay.service
+# edit POCKET_RELAY_SAY_APPS in the unit
+systemctl --user daemon-reload
+systemctl --user enable --now pocket-relay
+```
+
+The service (`pocket-relay serve`) sends what is saved, oldest first:
+
+- `infinitary-axi say [--project KEY] -- <words>`, with no `--wait`, for a say;
+- `infinitary-axi note --source S --request-id ID -- <words>` for a note, whose
+  request id makes a resend record once.
+
+When Infinitary is closed the launcher answers `NO_CHANNEL`; the relay keeps the
+message and tries again every 15 seconds, and no younger message passes it.
+Any other refusal, such as the inbox being switched off, is recorded on the
+message with its words and retried every 5 minutes. Exit 2 means the line was
+wrong: the message is marked failed and not retried. A say has no id, so the
+relay resends one only after `NO_CHANNEL`; after a timeout or a crash it reads
+the conversation first and counts a matching message as sent.
+
+### Replies
+
+Your first mate's reply often takes longer than `say --wait`'s 50 seconds, so
+the relay follows each say itself. It long-polls
+`infinitary-axi watch --channel inf:event,inf:cards`, reads the conversation,
+and finds the say's round: the earliest message sent through the command, with
+the same words, no earlier than 5 seconds before the relay sent it. It keeps
+the reply's words, whether it reports a problem, and the first mate's cards
+shown or revised since the say. A queued reply is kept and followed until the
+real one comes. After 6 hours with no reply the message reads "no reply yet,
+see Infinitary". Reading the conversation again is always safe, so a restart of
+either program loses nothing.
+
+Each record holds its `state`: `saved`, `waiting` (for Infinitary to open),
+`sent`, `replied`, `failed` or `no_reply`; its `reply` (`words`, `problem`,
+`queued`), `cards` (`id`, `title`), `error`, and `saved_at`, `sent_at` and
+`replied_at`. The relay is the only writer after the first save.
+
+### Read the records from an app
+
+```ruby
+chat = PocketKit::Chat.new(app: "draft")   # spool: defaults to POCKET_RELAY_SPOOL
+chat.messages   # oldest first: id, kind, words, state, reply, cards, error, times
+chat.waiting?   # a message is on its way, or a say has no reply yet
+```
+
+```python
+from pocket_kit import Chat
+
+chat = Chat("draft")          # spool= defaults to POCKET_RELAY_SPOOL
+chat.messages()               # the same fields, as dicts
+chat.waiting()
+```
+
+Both read one app's folder, never write, and skip a file that is truncated or
+from a newer version. pocket-kit's feedback button does not show replies; it
+stays one-way, and replies appear in Infinitary.
+
+### Switch an app
+
+Point the app's commands at the relay, in its service's environment:
+
+```sh
+FEEDBACK_COMMAND="/home/you/.local/bin/pocket-relay say --app my-app --project KEY"
+ERRORS_COMMAND="/home/you/.local/bin/pocket-relay note --app my-app --source my-app"
+```
+
+`--project` names an Infinitary project by key, so your first mate looks at it.
+To switch back, restore the old command lines and restart the app.
+
 ## The report format
 
 Both pieces can hand the command the same JSON object, one line on stdin.
@@ -614,7 +722,7 @@ Each piece keeps to its own files, so adding one does not change the others:
 bundle install
 bundle exec rake test         # unit and integration tests
 bundle exec rake test:system  # browser tests; needs Chrome or Chromium
-(cd python && python3 -m unittest)  # the Python helper
+(cd python && python3 -m unittest)  # the Python helper and pocket-relay
 ```
 
 ## License

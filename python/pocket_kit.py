@@ -477,6 +477,75 @@ class Reporter:
         return process.returncode in self.sent_exit_codes
 
 
+class Chat:
+    """One app's messages as pocket-relay saved them: a read-only view.
+
+    Reads `<spool>/<app>/*.json`, written by `pocket-relay` (see "Talk to your
+    first mate in Infinitary" in the README), and never writes. `spool` is the
+    argument, else `POCKET_RELAY_SPOOL`, else `~/.local/share/pocket-relay`.
+    A file that is missing, half-written or from another version is skipped.
+    """
+
+    VERSION = 1
+    APP_FORMAT = re.compile(r"\A[A-Za-z0-9][A-Za-z0-9._:@+-]{0,127}\Z")
+    # Messages still on their way, or a say whose reply has not come.
+    OPEN_STATES = ("saved", "waiting", "sent")
+
+    def __init__(self, app, spool=None):
+        if not self.APP_FORMAT.match(app):
+            raise ValueError("app is a plain name")
+        self.app = app
+        self.spool = spool or os.environ.get("POCKET_RELAY_SPOOL") or os.path.join(
+            os.path.expanduser("~"), ".local", "share", "pocket-relay")
+
+    def messages(self):
+        """The app's messages, oldest first, as dicts with `id`, `kind` (say or
+        note), `words`, `state` (saved, waiting, sent, replied, failed or
+        no_reply), `reply` (None, or `words`, `problem`, `queued`), `cards` (a
+        list of `id` and `title`), `error`, and the times `saved_at`, `sent_at`
+        and `replied_at` as UTC ISO strings or None."""
+        directory = os.path.join(self.spool, self.app)
+        try:
+            names = os.listdir(directory)
+        except OSError:
+            return []
+        found = []
+        for name in names:
+            if name.startswith(".") or not name.endswith(".json"):
+                continue
+            try:
+                with open(os.path.join(directory, name), encoding="utf-8") as file:
+                    record = json.load(file)
+            except (OSError, ValueError):
+                continue
+            if (isinstance(record, dict) and record.get("version") == self.VERSION
+                    and record.get("app") == self.app and record.get("kind") in ("say", "note")
+                    and isinstance(record.get("words"), str) and isinstance(record.get("saved_at"), str)):
+                found.append(record)
+        found.sort(key=lambda record: (record["saved_at"], str(record.get("id"))))
+        return [self._message(record) for record in found]
+
+    def waiting(self):
+        """Whether a message is still on its way or a say still awaits its reply."""
+        return any(message["state"] in self.OPEN_STATES and (message["state"] != "sent" or message["kind"] == "say")
+                   for message in self.messages())
+
+    @staticmethod
+    def _message(record):
+        reply = record.get("reply")
+        if isinstance(reply, dict):
+            reply = {"words": reply.get("words"), "problem": bool(reply.get("problem")),
+                     "queued": bool(reply.get("queued"))}
+        else:
+            reply = None
+        cards = [{"id": card.get("id"), "title": card.get("title")} for card in record.get("cards") or []
+                 if isinstance(card, dict)]
+        return {"id": record.get("id"), "kind": record["kind"], "words": record["words"],
+                "state": record.get("state"), "reply": reply, "cards": cards, "error": record.get("error"),
+                "saved_at": record["saved_at"], "sent_at": record.get("sent_at"),
+                "replied_at": record.get("replied_at")}
+
+
 def _terminate(process):
     for sig, wait in ((signal.SIGTERM, TERMINATION_GRACE), (signal.SIGKILL, None)):
         try:

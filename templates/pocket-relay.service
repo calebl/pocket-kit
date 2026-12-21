@@ -1,0 +1,32 @@
+# A systemd user unit for pocket-relay, which hands your apps' messages to
+# Infinitary's first mate and follows the replies.
+#
+# Install:
+#   install -m 755 python/pocket_relay.py ~/.local/bin/pocket-relay
+#   cp templates/pocket-relay.service ~/.config/systemd/user/pocket-relay.service
+#   (edit POCKET_RELAY_SAY_APPS below)
+#   systemctl --user daemon-reload
+#   systemctl --user enable --now pocket-relay
+#   loginctl enable-linger "$USER"   # keep it running while logged out
+#
+# Logs: journalctl --user -u pocket-relay -f
+#
+# Run as your own user: Infinitary's command refuses programs it started
+# itself, and accepts yours.
+
+[Unit]
+Description=pocket-relay (your apps' messages to Infinitary)
+
+[Service]
+Type=simple
+# Apps listed here may speak as you (pocket-relay say); every other app, and
+# every error report, goes as a note that gets no reply.
+Environment=POCKET_RELAY_SAY_APPS=draft,marked
+Environment=POCKET_RELAY_SPOOL=%h/.local/share/pocket-relay
+# infinitary-axi must be on the service's PATH (systemd's default has /usr/bin).
+ExecStart=%h/.local/bin/pocket-relay serve
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target

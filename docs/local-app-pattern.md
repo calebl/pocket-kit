@@ -123,6 +123,10 @@ a command the same way, grouping repeats, so a broken screen is noticed without
 any outside service. Rails apps use the engine; other apps use the plain
 browser script and, for Python, `python/pocket_kit.py`.
 
+To have those notes and reports reach an Infinitary first mate, and its
+replies come back, use `pocket-relay` as the command: see "Talk to your first
+mate in Infinitary" in the README.
+
 ## 7. A home-screen icon and a manifest
 
 Saved to the home screen, the app opens full screen like a native one. Add:
