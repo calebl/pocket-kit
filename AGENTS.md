@@ -16,6 +16,8 @@ There is no lint or typecheck setup.
 
 - `lib/`, `app/`, `config/`: the Rails engine; `test/dummy` is the host app used by tests.
 - `python/pocket_kit.py`: the copy-in Python helper, with `python/test_pocket_kit.py`.
+- `python/pocket_relay.py`: the pocket-relay program that hands app messages to Infinitary, with `python/test_pocket_relay.py` and its stand-in command in `python/testdata/`.
+- `templates/pocket-relay.service`: its systemd user unit.
 - `templates/` and `docs/local-app-pattern.md`: the app pattern and its start script, service and env files.
 
 ## Working rules

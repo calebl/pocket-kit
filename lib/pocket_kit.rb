@@ -5,6 +5,7 @@ require "pocket_kit/engine"
 require "pocket_kit/feedback"
 require "pocket_kit/errors"
 require "pocket_kit/replay"
+require "pocket_kit/chat"
 
 module PocketKit
   # Yields PocketKit so an initializer can set each piece's options:
