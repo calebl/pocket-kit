@@ -485,9 +485,10 @@ is the message.
 **Whose words they are.** `say` sends your words to your first mate as you,
 with the same authority as typing in Infinitary's window. `note` records a
 line that your first mate reads as information and that gets no reply. The
-relay lets an app `say` only if its `--app` name is listed in
-`POCKET_RELAY_SAY_APPS` (comma separated, exact names); a `say` from any
-other app is saved as a note, and error reports always are. List only apps that
+service lets an app `say` only if its `--app` name is listed in
+`POCKET_RELAY_SAY_APPS` in the service's own environment (the unit), comma
+separated, exact names; the calling app sets nothing. A `say` from any other
+app is sent as a note, and error reports always are. List only apps that
 serve you alone: a single-person app with no sign-in, or a game nobody else was
 invited to.
 

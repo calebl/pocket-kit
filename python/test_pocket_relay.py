@@ -50,7 +50,8 @@ class RelayCase(unittest.TestCase):
         self.env = dict(os.environ, POCKET_RELAY_SPOOL=self.spool, POCKET_RELAY_SAY_APPS="draft,marked",
                         POCKET_RELAY_AXI="%s %s" % (sys.executable, FAKE_AXI), FAKE_AXI_DIR=self.axi_dir)
         os.environ["FAKE_AXI_DIR"] = self.axi_dir
-        self.relay = Relay(self.spool, [sys.executable, FAKE_AXI], clock=self.clock, timeout=2)
+        self.relay = Relay(self.spool, [sys.executable, FAKE_AXI], clock=self.clock, timeout=2,
+                           say_apps={"draft", "marked"})
 
     def tearDown(self):
         os.environ.pop("FAKE_AXI_DIR", None)
@@ -106,19 +107,10 @@ class EnqueueTest(RelayCase):
                          (record["kind"], record["words"], record["project"], record["state"]))
         self.assertEqual(["draft-feedback-1.json"], os.listdir(os.path.join(self.spool, "draft")))
 
-    def test_say_from_an_unlisted_app_is_saved_as_a_note(self):
-        self.save("say", "game-1", "A stranger's line", "--app", "stranger", "--source", "stranger-web")
-        record = self.record("stranger", "game-1")
-        self.assertEqual(("note", "say", "stranger-web"), (record["kind"], record["requested"], record["source"]))
-
     def test_an_error_report_is_a_note_even_from_a_listed_app(self):
         self.save("say", "draft-errors-1", json.dumps(ERROR_REPORT), "--app", "draft")
         record = self.record("draft", "draft-errors-1")
         self.assertEqual(("note", ERROR_REPORT["text"].strip()), (record["kind"], record["words"]))
-
-    def test_an_app_name_must_match_exactly_to_say(self):
-        self.save("say", "case-1", "words", "--app", "Draft")
-        self.assertEqual("note", self.record("Draft", "case-1")["kind"])
 
     def test_without_an_app_the_note_is_from_pocket_kit(self):
         self.save("note", "n-1", "words")
@@ -322,7 +314,8 @@ class FollowTest(RelayCase):
         self.set_file("cards.json", cards)
         self.reply_to("ask-1", text="Short line", words="Done: it is on a card", problem=True)
 
-        self.relay = Relay(self.spool, [sys.executable, FAKE_AXI], clock=self.clock, timeout=2)  # a restart
+        self.relay = Relay(self.spool, [sys.executable, FAKE_AXI], clock=self.clock, timeout=2,
+                           say_apps={"draft", "marked"})  # a restart
         self.assertIsNone(self.relay.follow_pass())
         record = self.record("draft", "d-1")
         self.assertEqual("replied", record["state"])
@@ -436,7 +429,7 @@ class FollowTest(RelayCase):
     def test_the_service_sends_and_follows_a_reply_on_its_own(self):
         os.environ["FAKE_AXI_WATCH_SLEEP"] = "0.1"
         self.addCleanup(os.environ.pop, "FAKE_AXI_WATCH_SLEEP", None)
-        self.relay = Relay(self.spool, [sys.executable, FAKE_AXI], timeout=5)  # the real clock
+        self.relay = Relay(self.spool, [sys.executable, FAKE_AXI], timeout=5, say_apps={"draft"})  # the real clock
         self.set_file("now", "")
         worker = threading.Thread(target=self.relay.serve)
         worker.start()
@@ -465,7 +458,8 @@ class FollowTest(RelayCase):
 class SayRuleTest(unittest.TestCase):
     """Rule: words go to the first mate as the owner's only when the command is say,
     the app is named exactly in POCKET_RELAY_SAY_APPS, and the message is not an error
-    report. Bounded check: every combination of the cases below, on the real enqueue."""
+    report. The list is the service's setting; the calling app's environment has none.
+    Bounded check: every combination of the cases below, on the real program."""
 
     LISTS = {  # the setting, and the apps it names (typed by hand)
         "": set(), "draft": {"draft"}, "draft,marked": {"draft", "marked"},
@@ -488,9 +482,12 @@ class SayRuleTest(unittest.TestCase):
                     for label, (body, is_error) in self.BODIES.items():
                         spool = tempfile.mkdtemp()
                         try:
-                            env = {"POCKET_RELAY_SPOOL": spool, "POCKET_RELAY_SAY_APPS": setting}
+                            caller = {"POCKET_RELAY_SPOOL": spool}
                             code = pocket_relay.enqueue([command, "--app", app, "--request-id", "id-1", "--json", "-"],
-                                                        body.encode(), env)
+                                                        body.encode(), caller)
+                            service = {"POCKET_RELAY_SPOOL": spool, "POCKET_RELAY_SAY_APPS": setting,
+                                       "POCKET_RELAY_AXI": "/nonexistent/infinitary-axi"}
+                            Relay.from_env(service).send_pass()
                             with open(os.path.join(spool, app, "id-1.json")) as file:
                                 kind = json.load(file)["kind"]
                         finally:

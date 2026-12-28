@@ -163,9 +163,11 @@ def enqueue(argv, raw, env=None, now=None):
         sys.stderr.write("pocket-relay: no words on stdin\n")
         return 2
 
-    # Only a listed app's own words are the owner's; error reports never are.
+    # The say list belongs to the service, not to the calling app's environment,
+    # so the service decides at send time whether a say stays one. Error reports
+    # are never the owner's words.
     app = flags["app"]
-    kind = "say" if argv[0] == "say" and app in say_apps(env) and not is_error else "note"
+    kind = "say" if argv[0] == "say" and not is_error else "note"
     record = {
         "version": VERSION, "id": flags["request_id"], "app": app, "kind": kind, "requested": argv[0],
         "source": flags["source"] or app, "project": flags["project"], "words": words,
@@ -215,8 +217,9 @@ class Relay:
     two threads. Only this service changes a record after it is saved.
     """
 
-    def __init__(self, spool, axi=("infinitary-axi",), clock=time.time, timeout=AXI_TIMEOUT):
+    def __init__(self, spool, axi=("infinitary-axi",), clock=time.time, timeout=AXI_TIMEOUT, say_apps=()):
         self.spool = spool
+        self.say_apps = set(say_apps)
         self.axi = list(axi)
         self.clock = clock
         self.timeout = timeout
@@ -229,7 +232,8 @@ class Relay:
     @classmethod
     def from_env(cls, env=None):
         env = os.environ if env is None else env
-        return cls(default_spool(env), shlex.split(env.get(AXI_ENV) or "infinitary-axi"))
+        return cls(default_spool(env), shlex.split(env.get(AXI_ENV) or "infinitary-axi"),
+                   say_apps=say_apps(env))
 
     # records
 
@@ -357,6 +361,9 @@ class Relay:
                 if record["state"] == "waiting":
                     return  # the door was closed on this one; younger ones must not pass it
                 continue
+            if record["kind"] == "say" and record.get("app") not in self.say_apps:
+                # Only a listed app's own words are the owner's.
+                record = self.update(path, kind="note") or record
             deliver = self._deliver_say if record["kind"] == "say" else self._deliver_note
             if deliver(path, record) == Outcome.NO_CHANNEL:
                 return
