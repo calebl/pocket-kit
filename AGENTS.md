@@ -23,4 +23,4 @@ There is no lint or typecheck setup.
 ## Working rules
 
 - Put temporary probes, scratch tests and generated output under /tmp or a gitignored directory, and make sure `git status` is clean of them before reporting work done.
-- Report checks as passed only after every check has finished and exited 0; name any check you did not run.
+- Report checks as passed only after every check has finished and exited 0. One suite passing is not a pass: say which of the Commands above you ran, and name every one you skipped or could not run, including any verification you left to the user.
